@@ -1,4 +1,4 @@
-"""Builds small, entirely made-up Claude, Codex and agy stores in a temp folder
+"""Builds small, entirely made-up Claude, Codex, agy and opencode stores in a temp folder
 and points convo at them. Nothing here touches a real home directory."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from convo import common, config, store, trash
-from convo.sources import agy, claude, codex
+from convo.sources import agy, claude, codex, opencode
 
 CLAUDE_ID = "11111111-aaaa-4bbb-8ccc-000000000001"
 CLAUDE_LIVE_ID = "11111111-aaaa-4bbb-8ccc-000000000002"
@@ -21,6 +21,9 @@ CODEX_ID = "22222222-aaaa-7bbb-8ccc-000000000001"
 CODEX_SEG = "22222222-aaaa-7bbb-8ccc-0000000000ff"
 CODEX_HELPER = "22222222-aaaa-7bbb-8ccc-00000000aaaa"
 AGY_ID = "33333333-aaaa-4bbb-8ccc-000000000001"
+OPENCODE_ID = "ses_0001convoTestSessionAAAAAAA"
+OPENCODE_CHILD = "ses_0002convoTestSessionBBBBBBB"
+OPENCODE_OTHER = "ses_0003convoTestSessionCCCCCCC"
 
 
 def jsonl(path: Path, records: list[dict]) -> None:
@@ -207,6 +210,57 @@ def make_agy(root: Path, cwd: Path) -> None:
         + fld(2, fld(1, "aaaaaaaa-aaaa-4bbb-8ccc-00000000000a") + fld(2, 1767348001)))
 
 
+def make_opencode(root: Path, cwd: Path, age: float = 3600) -> None:
+    """One session with every kind of record, a subagent session it started, and an unrelated session."""
+    root.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(root / "opencode.db")
+    con.executescript("""
+        create table session_v2 (id text primary key, project_id text, parent_id text, directory text, title text, model text,
+                                 time_created integer, time_updated integer, time_archived integer);
+        create table session_message (id text primary key, session_id text, type text, seq integer, time_created integer,
+                                      time_updated integer, data text);
+        create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text,
+                                   time_created integer, time_updated integer, data text, primary key (message_id, ordinal));
+        create table event_sequence (aggregate_id text primary key, seq integer, owner_id text);
+        create table instruction_state (session_id text primary key, through_seq integer);
+        create table automation (id text primary key, session_id text, name text);
+        create table kv (key text primary key, value text);
+    """)
+    t0 = int((time.time() - age) * 1000)
+    model = json.dumps({"id": "qwen-local", "providerID": "local"})
+    con.executemany("insert into session_v2 values (?,?,?,?,?,?,?,?,?)", [
+        (OPENCODE_ID, "p1", None, str(cwd), "Map the binary", model, t0, t0 + 9000, None),
+        (OPENCODE_CHILD, "p1", OPENCODE_ID, str(cwd), "Subagent: list symbols", model, t0 + 2000, t0 + 3000, None),
+        (OPENCODE_OTHER, "p1", None, str(cwd), "", model, t0 - 5000, t0 - 4000, None)])
+
+    def message(mid, sid, kind, seq, data, parts=()):
+        at = t0 + seq * 1000
+        con.execute("insert into session_message values (?,?,?,?,?,?,?)", (mid, sid, kind, seq, at, at, json.dumps(data)))
+        con.executemany("insert into session_part values (?,?,?,?,?,?,?,?)",
+                        [(mid, sid, n, part["type"], None, at, at, json.dumps(part)) for n, part in enumerate(parts)])
+
+    message("m1", OPENCODE_ID, "user", 1, {"time": {"created": t0 + 1000}, "text": "Find out what this binary does", "files": []})
+    message("m2", OPENCODE_ID, "assistant", 2, {"time": {"created": t0 + 2000}, "content": []}, [
+        {"type": "reasoning", "text": "Start with the file type."},
+        {"type": "text", "text": "Let me look at the header."},
+        {"type": "tool", "name": "shell", "state": {"status": "completed", "input": {"command": "file target.bin"},
+                                                    "content": [{"type": "text", "text": "ELF 64-bit executable"}]}},
+        {"type": "tool", "name": "read", "state": {"status": "error", "input": {"path": "/nope", "limit": 5},
+                                                   "error": {"type": "tool.execution", "message": "File not found"}}}])
+    message("m3", OPENCODE_ID, "idle", 3, {"time": {"created": t0 + 3000}, "outcome": "succeeded"})
+    message("m4", OPENCODE_ID, "system", 4, {"time": {"created": t0 + 4000}, "text": "long text", "description": "Instructions updated"})
+    message("m5", OPENCODE_ID, "assistant", 5, {"time": {"created": t0 + 5000}, "content": []},
+            [{"type": "text", "text": "It is a kumquat firmware loader."}])
+    message("c1", OPENCODE_CHILD, "user", 1, {"text": "List the symbols"})
+    message("o1", OPENCODE_OTHER, "user", 1, {"text": "An untitled question about fonts"})
+    con.executemany("insert into event_sequence values (?,?,?)", [(OPENCODE_ID, 12, None), (OPENCODE_OTHER, 2, None)])
+    con.execute("insert into instruction_state values (?,?)", (OPENCODE_ID, 12))
+    con.execute("insert into automation values (?,?,?)", ("a1", OPENCODE_ID, "nightly"))
+    con.execute("insert into kv values ('catalog', '{}')")
+    con.commit()
+    con.close()
+
+
 def fingerprint(root: Path) -> dict:
     """Every file's path and content hash, plus every SQLite table's rows, so a
     restore can be checked against the state before trashing."""
@@ -239,7 +293,8 @@ def fingerprint(root: Path) -> dict:
 def stores(tmp_path, monkeypatch):
     cwd = tmp_path / "work" / "demo"
     cwd.mkdir(parents=True)
-    roots = {"claude": tmp_path / "claude", "codex": tmp_path / "codex", "agy": tmp_path / "gemini"}
+    # opencode starts empty so the other tools' counts stay as they are; the `opencode_store` fixture fills it
+    roots = {"claude": tmp_path / "claude", "codex": tmp_path / "codex", "agy": tmp_path / "gemini", "opencode": tmp_path / "opencode"}
     make_claude(roots["claude"], cwd)
     make_codex(roots["codex"], cwd)
     make_agy(roots["agy"], cwd)
@@ -250,6 +305,7 @@ def stores(tmp_path, monkeypatch):
     monkeypatch.setattr(claude, "ROOT", roots["claude"])
     monkeypatch.setattr(codex, "ROOT", roots["codex"])
     monkeypatch.setattr(agy, "ROOT", roots["agy"])
+    monkeypatch.setattr(opencode, "ROOT", roots["opencode"])
     monkeypatch.setattr(trash, "TRASH", tmp_path / "data" / "trash")
     monkeypatch.setattr(store, "EXPORTS", tmp_path / "exports")
     monkeypatch.setattr(common, "CACHE", tmp_path / "cache")
@@ -258,6 +314,12 @@ def stores(tmp_path, monkeypatch):
     monkeypatch.delenv("CONVO_EXPORT_DIR", raising=False)
     monkeypatch.setattr(common, "_cache", None)
     return {"cwd": cwd, **roots, "tmp": tmp_path}
+
+
+@pytest.fixture
+def opencode_store(stores):
+    make_opencode(stores["opencode"], stores["cwd"])
+    return stores
 
 
 def get(tool: str, cid: str | None = None):

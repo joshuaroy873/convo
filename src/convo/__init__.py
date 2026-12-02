@@ -1,4 +1,4 @@
-"""convo: terminal manager for Claude Code, Codex and Antigravity (agy) conversations."""
+"""convo: terminal manager for Claude Code, Codex, Antigravity (agy) and opencode conversations."""
 
 from importlib.metadata import PackageNotFoundError, version
 

@@ -75,7 +75,7 @@ def find(convs: list[Conv], text: str) -> Conv:
 
 # --- export --------------------------------------------------------------
 
-_LABEL = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity"}
+_LABEL = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "opencode": "opencode"}
 
 
 def to_markdown(conv: Conv, msgs: list[Msg], tools: bool = False) -> str:

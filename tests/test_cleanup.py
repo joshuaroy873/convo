@@ -148,7 +148,7 @@ def test_log_records_trash_restore_and_delete(stores):
 def test_stats_report(stores):
     text = stats.report(store.load_all()[0], trashed=2)
     assert "conversations   4" in text and "in the trash    2" in text
-    assert "claude  cli          1         2" in text and "codex   vscode       1         4" in text
+    assert "claude    cli          1         2" in text and "codex     vscode       1         4" in text
     assert str(stores["cwd"]) in text or "work/demo" in text
     assert "Mon" in text and "21–24h" in text
     assert stats.report([]) == "No conversations."

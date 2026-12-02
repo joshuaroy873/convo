@@ -21,7 +21,7 @@ from .common import Conv, Msg, human_size, one_line, short_path, when
 from .query import parse
 from .sources import claude
 
-TOOL_STYLE = {"claude": "dark_orange", "codex": "green3", "agy": "dodger_blue1"}
+TOOL_STYLE = {"claude": "dark_orange", "codex": "green3", "agy": "dodger_blue1", "opencode": "hot_pink"}
 TRASH_KEYS = Binding.Group("Trash / undo")  # the bottom bar shows both keys under one label
 VIA_STYLE = {"cli": "khaki1", "vscode": "medium_purple1", "ide": "aquamarine3"}
 SORTS = [
@@ -99,6 +99,7 @@ HELP = """\
 [b]Search terms[/b]  (mix with plain words)
   tool:claude        only Claude            -tool:claude     everything except Claude
   tool:claude,codex  Claude or Codex        via:cli          started in a terminal
+  tool:              claude, codex, agy or opencode
   via:vscode         started in VS Code     via:ide          started in the Antigravity IDE
   dir:backend        project folder contains "backend"       dir:backend,!test   …but not "test"
   date:today         also yesterday, week, month
@@ -680,12 +681,25 @@ class ConvoApp(App):
         rows.sort(key=SORTS[self.sort][1])
         self.shown = rows
         self.rows = self.grouped(rows)
-        wide = max(20, self.size.width - 6 - 7 - 30 - 6 - 7 - 12 - 16)
+        # Title and Project share what the fixed columns leave. When both fit, Project gets what its longest
+        # path needs and Title the rest; when they cannot, the split that cuts the fewest characters is used.
+        flex = max(40, self.size.width - 56)
+        flags = {c.key: ("✓ " if c.key in self.marks else "") + ("● " if c.live else "") + ("▣ " if c.archived else "") for c in rows}
+        titles = [len(flags[c.key]) + len(c.title) for c in rows]
+        projs = [len(short_path(c.cwd) or "-") for c in rows]
+        wproj = max(projs, default=10)
+        if max(titles, default=0) + wproj > flex:
+            def cut(w: int) -> tuple[int, int]:  # characters lost across the list, then how many cells lose any
+                over = [n - w for n in projs if n > w] + [n - (flex - w) for n in titles if n > flex - w]
+                return sum(over), len(over)
+            wproj = min(range(10, flex - 19), key=cut)
+        wproj = max(10, min(wproj, flex - 20))
+        wide = flex - wproj
         t.clear(columns=True)
-        t.add_column("Tool", width=6)
+        t.add_column("Tool", width=8)
         t.add_column("Via", width=6)
         t.add_column("Title", width=wide)
-        t.add_column("Project", width=30)
+        t.add_column("Project", width=wproj)
         t.add_column("Msgs", width=5)
         t.add_column("Size", width=6)
         t.add_column("Updated", width=11)
@@ -696,9 +710,9 @@ class ConvoApp(App):
                 t.add_row("", "", Text(f"{fold} {name}  ({self.counts[c]})", style="bold"), "", "", "", "",
                           key=self.row_key(c))
                 continue
-            flag = ("✓ " if c.key in self.marks else "") + ("● " if c.live else "") + ("▣ " if c.archived else "")
+            flag = flags[c.key]
             proj = short_path(c.cwd) or "-"
-            proj = proj if len(proj) <= 30 else "…" + proj[-29:]
+            proj = proj if len(proj) <= wproj else "…" + proj[-(wproj - 1):]  # a path keeps its end, which tells projects apart
             t.add_row(Text(c.tool, style=TOOL_STYLE[c.tool]), Text(c.origin, style=VIA_STYLE.get(c.origin, "")),
                       one_line(flag + c.title, wide), proj,
                       Text(str(c.nmsg), justify="right"), Text(human_size(c.size), justify="right"), when(c.updated),
@@ -952,7 +966,7 @@ class ConvoApp(App):
         else:
             names += f"\n\nThis moves {sum(len(trash.preview(p, c.id)) for c, p in plans)} files, folders and index records."
         note = ("\n\nIf a tool is running (for example its VS Code panel), it may keep listing a conversation until it restarts."
-                if any(c.tool in ("agy", "codex") for c in targets) else "")
+                if any(c.tool in ("agy", "codex", "opencode") for c in targets) else "")
 
         def done(ok: bool | None) -> None:
             if not ok:

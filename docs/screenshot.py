@@ -28,7 +28,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 HOME = Path(tempfile.mkdtemp(prefix="convo-demo-"))
 os.environ.update(HOME=str(HOME), CLAUDE_CONFIG_DIR=str(HOME / ".claude"), CODEX_HOME=str(HOME / ".codex"),
-                  CONVO_AGY_HOME=str(HOME / ".gemini"), CONVO_DATA=str(HOME / "data"), CONVO_CACHE=str(HOME / "cache"),
+                  CONVO_AGY_HOME=str(HOME / ".gemini"), CONVO_OPENCODE_HOME=str(HOME / "opencode"),
+                  CONVO_DATA=str(HOME / "data"), CONVO_CACHE=str(HOME / "cache"),
                   CONVO_CONFIG=str(HOME / "config.toml"))
 sys.path.insert(0, str(HERE.parent / "tests"))
 
@@ -53,12 +54,12 @@ DEMO = [
      len(TOUR_TURNS), "Add a dark mode toggle"),
     ("agy", "cli", "Why is the VPN tunnel down?", "", "", 1 * DAY + 6 * HOUR, 6, "The tunnel is down again"),
     ("codex", "cli", "Profile slow startup", "projects/payments-api", "main", 2 * DAY, 17, "Startup takes eight seconds"),
-    ("claude", "cli", "Write migration for orders table", "projects/payments-api", "main", 4 * DAY, 12, "Write a migration"),
+    ("opencode", "cli", "Write migration for orders table", "projects/payments-api", "main", 4 * DAY, 12, "Write a migration"),
     ("claude", "vscode", "Explain the caching layer", "projects/data-pipeline", "main", 6 * DAY, 9, "Explain the cache"),
     ("agy", "ide", "Chart weekly signups by region", "projects/dashboard", "", 9 * DAY, 27, "Chart weekly signups"),
     ("codex", "vscode", "Review pull request 214", "projects/data-pipeline", "main", 13 * DAY, 8, "Review this pull request"),
     ("claude", "cli", "Set up pre-commit hooks", "projects/dotfiles", "main", 21 * DAY, 14, "Set up pre-commit"),
-    ("agy", "ide", "Draft the release notes", "projects/payments-api", "", 34 * DAY, 11, "Draft release notes"),
+    ("opencode", "cli", "Draft the release notes", "projects/payments-api", "", 34 * DAY, 11, "Draft release notes"),
 ]
 ASKS = ["Which files does this touch?", "Run the tests and show me what fails.", "Keep the public interface as it is.",
         "Can you make that smaller?", "Add a test for the empty case.", "Explain the trade-off before changing anything.",
@@ -89,6 +90,17 @@ def iso(ts: float) -> str:
 
 def build() -> None:
     summaries = []
+    (HOME / "opencode").mkdir()
+    oc = sqlite3.connect(HOME / "opencode" / "opencode.db")
+    oc.executescript("""
+        create table session_v2 (id text primary key, parent_id text, directory text, title text, model text,
+                                 time_created integer, time_updated integer, time_archived integer);
+        create table session_message (id text primary key, session_id text, type text, seq integer, time_created integer,
+                                      time_updated integer, data text);
+        create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text,
+                                   time_created integer, time_updated integer, data text);
+    """)
+    oc.close()
     for n, (tool, via, title, project, branch, age, turns, prompt) in enumerate(DEMO):
         cwd = HOME / project
         cwd.mkdir(parents=True, exist_ok=True)
@@ -133,6 +145,20 @@ def build() -> None:
             jsonl(Path(os.environ["CODEX_HOME"]) / "sessions" / day / f"rollout-{iso(stamps[0]).replace(':', '-')}-{sid}.jsonl", recs)
             with open(Path(os.environ["CODEX_HOME"]) / "session_index.jsonl", "a") as f:
                 f.write(json.dumps({"id": sid, "thread_name": title, "updated_at": iso(end)}) + "\n")
+        elif tool == "opencode":
+            oc = sqlite3.connect(HOME / "opencode" / "opencode.db")
+            oc.execute("insert into session_v2 values (?,?,?,?,?,?,?,?)",
+                       (f"ses_{sid[:26]}", None, str(cwd), title, '{"id": "qwen-local"}', stamps[0] * 1000, end * 1000, None))
+            for i, ts in enumerate(stamps):
+                for mid, kind, data, at in ((f"u{n}-{i}", "user", {"text": prompt if i == 0 else ASKS[i % len(ASKS)]}, ts),
+                                            (f"a{n}-{i}", "assistant", {"content": []}, ts + 30)):
+                    oc.execute("insert into session_message values (?,?,?,?,?,?,?)",
+                               (mid, f"ses_{sid[:26]}", kind, 2 * i + (kind == "assistant"), at * 1000, at * 1000, json.dumps(data)))
+                said = json.dumps({"type": "text", "text": reply(i)})
+                oc.execute("insert into session_part values (?,?,?,?,?,?,?,?)",
+                           (f"a{n}-{i}", f"ses_{sid[:26]}", 0, "text", None, ts * 1000, ts * 1000, said))
+            oc.commit()
+            oc.close()
         else:
             sub = "antigravity" if via == "ide" else "antigravity-cli"
             (agy.ROOT / sub / "conversations").mkdir(parents=True, exist_ok=True)
@@ -160,7 +186,7 @@ def build() -> None:
 
 async def shoot(svg: Path) -> None:
     app = ConvoApp()
-    async with app.run_test(size=(118, 24)) as pilot:
+    async with app.run_test(size=(118, 26)) as pilot:
         await pilot.pause()
         app.save_screenshot(str(svg))
 
@@ -175,11 +201,12 @@ def caption(svg: Path, key: str, what: str) -> None:
     svg.write_text(text.replace("</svg>", label + "</svg>"))
 
 
-def claude_screen(frames: Path, size: tuple[int, int], typed: str, wait: float = 12) -> list[Path]:
+def claude_screen(frames: Path, size: tuple[int, int], typed: str, wait: float = 30) -> list[Path]:
     """Record the real `claude --resume` on the invented conversation: its screen, then `typed` going into its prompt.
 
     It runs against a copy of the conversation in its own throwaway settings folder, with a made-up API key,
     so no real login is used, and what is typed is never sent. Empty if Claude Code or pyte is not installed.
+    `wait` is long enough for Claude Code's start-up notices to clear.
     """
     try:
         import pyte
@@ -214,7 +241,7 @@ def claude_screen(frames: Path, size: tuple[int, int], typed: str, wait: float =
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(cwd)
-        os.execvpe("claude", ["claude", "--resume", sid], env)
+        os.execvpe("claude", ["claude", "--resume", sid, "--model", "sonnet"], env)  # a current model: no retirement notice
     tall = rows + 4  # room for the warning removed below, so the top of the screen is not scrolled away
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", tall, cols, 0, 0))
     screen = pyte.Screen(cols, tall)
@@ -372,9 +399,13 @@ def to_png(svg: Path, png: Path, scale: int = 2) -> None:
     page = HOME / "page.html"
     page.write_text(f'<body style="margin:0;background:#000"><img src="{svg.as_uri()}" '
                     f'style="display:block;width:{width}px;height:{height}px"></body>')
-    subprocess.run(["firefox", "--headless", "--no-remote", "--profile", str(HOME / "firefox"),
-                    f"--window-size={width},{height}", "--screenshot", str(png), page.as_uri()],
-                   check=True, capture_output=True, timeout=120)
+    for _ in range(3):  # headless Firefox now and then crashes on start; a second go works
+        done = subprocess.run(["firefox", "--headless", "--no-remote", "--profile", str(HOME / "firefox"),
+                               f"--window-size={width},{height}", "--screenshot", str(png), page.as_uri()],
+                              capture_output=True, timeout=120)
+        if done.returncode == 0 and png.exists():
+            return
+    done.check_returncode()
 
 
 if __name__ == "__main__":

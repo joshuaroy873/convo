@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 
 from .common import Conv
 
-TOOLS = ("claude", "codex", "agy")
+TOOLS = ("claude", "codex", "agy", "opencode")
 VIAS = ("cli", "vscode", "ide")
 _UNIT = {"m": 60, "h": 3600, "d": 86400, "w": 7 * 86400, "mo": 30 * 86400, "y": 365 * 86400}
 _REL = re.compile(r"([<>])(\d+)(mo|m|h|d|w|y)$")

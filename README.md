@@ -1,12 +1,12 @@
 # convo
 
-Ever lost a conversation because you couldn't remember if it was in Claude Code, Codex or Antigravity, or whether you started it in the terminal or VS Code? Or ever wondered how many old AI chats are sitting on your disk, with no good way to clean them up?
+Ever lost a conversation because you couldn't remember if it was in Claude Code, Codex, Antigravity or opencode, or whether you started it in the terminal or VS Code? Or ever wondered how many old AI chats are sitting on your disk, with no good way to clean them up?
 
 **convo** puts them all in one terminal list that you can search, read, resume, rename and trash.
 
 ## Screenshot
 
-![convo listing conversations from Claude Code, Codex and Antigravity](docs/screenshot.png)
+![convo listing conversations from Claude Code, Codex, Antigravity and opencode](docs/screenshot.png)
 
 ## Demo
 
@@ -14,7 +14,7 @@ Ever lost a conversation because you couldn't remember if it was in Claude Code,
 
 ## What it can do
 
-- **List everything in one place:** conversations from Claude Code, Codex and Antigravity, started in a terminal (CLI), a VS Code panel or the Antigravity IDE.
+- **List everything in one place:** conversations from Claude Code, Codex, Antigravity and opencode, started in a terminal (CLI), a VS Code panel or the Antigravity IDE.
 - **Search:** titles, project folders, and everything said inside the conversations.
 - **Read:** open any conversation. By default you see only what you and the assistant said; press `t` to also show the commands it ran, their output, and its reasoning.
 - **Resume:** reopen a conversation in the terminal (CLI) version of the tool that owns it.
@@ -32,11 +32,12 @@ Ever lost a conversation because you couldn't remember if it was in Claude Code,
 - **Antigravity IDE conversations are only partly supported.** They can be listed, searched, read, renamed, trashed and exported. Resuming them is untested: convo hands the id to the `agy` CLI, which keeps its own store apart from the IDE's, so it may not open. If it does not, reopen the conversation in the IDE.
 - **No editing.** convo never changes what was said in a conversation.
 - **A running tool may lag.** An open VS Code panel or IDE can keep showing an old title or a trashed conversation until it restarts.
-- **Memory notes are Claude Code's only.** The `m` screen does not cover Codex or Antigravity.
+- **Memory notes are Claude Code's only.** The `m` screen does not cover Codex, Antigravity or opencode.
 - **Undo is for trash only.** `u` restores the last thing trashed; a rename is undone by renaming again.
-- **Helper threads are hidden.** Codex subagent and `codex exec` threads are not listed.
+- **Helper threads are hidden.** Codex subagent and `codex exec` threads, and opencode subagent sessions, are not listed.
+- **llama.cpp has no history to read.** `llama cli` saves no chats, and the built-in web chat of `llama serve` keeps them inside the browser. Chats you have with a local llama model through opencode are opencode conversations, and those are listed.
 
-> **convo edits other tools' private data.** Rename and trash write to storage that Claude Code, Codex and Antigravity do not document and may change in any release. Trash is reversible until you empty it, and convo refuses to write when a store looks unfamiliar, but keep a backup of anything you cannot afford to lose.
+> **convo edits other tools' private data.** Rename and trash write to storage that Claude Code, Codex, Antigravity and opencode do not document and may change in any release. Trash is reversible until you empty it, and convo refuses to write when a store looks unfamiliar, but keep a backup of anything you cannot afford to lose.
 
 ## Install
 
@@ -85,7 +86,7 @@ Mix words with these terms, in the `/` box or on the command line:
 | Term | Shows |
 |---|---|
 | `tool:claude` | only Claude conversations |
-| `tool:claude,codex` | Claude or Codex |
+| `tool:claude,codex` | Claude or Codex (the tools are `claude`, `codex`, `agy` and `opencode`) |
 | `-tool:claude` | everything except Claude |
 | `via:cli` | conversations started in a terminal |
 | `via:vscode` | conversations started in a VS Code panel |
@@ -143,7 +144,7 @@ A program cannot change the folder of the shell that started it, so `g` needs a 
 
 ## Trash
 
-`d` (or `convo rm`) moves a conversation's files out of the owning tool's storage into `~/.local/share/convo/trash`, together with the index records that pointed at it, so the tool no longer lists it. `u` (or `convo trash restore`) puts everything back. Nothing is erased until `convo trash empty`.
+`d` (or `convo rm`) moves a conversation's files out of the owning tool's storage into `~/.local/share/convo/trash`, together with the index records that pointed at it, so the tool no longer lists it. An opencode conversation has no files of its own: its records are taken out of opencode's database and kept in the trash. `u` (or `convo trash restore`) puts everything back. Nothing is erased until `convo trash empty`.
 
 The confirmation lists every path and index record a trash will move, and each trash, restore and permanent delete is logged in `~/.local/share/convo/log.jsonl`.
 
@@ -151,7 +152,7 @@ The confirmation lists every path and index record a trash will move, and each t
 
 `c` (or `convo orphans`) lists what is probably safe to remove: conversations with no messages, conversations whose project folder is gone, and files left behind for conversations that no longer exist. Each item says why it is listed, and removing one moves it to the trash.
 
-A conversation in use cannot be trashed: one open in a running Claude Code session, or a Codex or Antigravity one written to in the last 90 seconds.
+A conversation in use cannot be trashed: one open in a running Claude Code session, or a Codex, Antigravity or opencode one written to in the last 90 seconds.
 
 ## What is read, and how
 
@@ -159,6 +160,7 @@ A conversation in use cannot be trashed: one open in a running Claude Code sessi
 |---|---|---|
 | Claude Code | `~/.claude/projects/<project>/<id>.jsonl` | Rename appends the same title record as `/rename`. |
 | Codex | `~/.codex/sessions/**/rollout-*.jsonl`, `state_*.sqlite`, `session_index.jsonl` | A thread split across several rollout files is shown as one conversation. Subagent and `codex exec` threads are hidden. |
+| opencode | `~/.local/share/opencode/opencode.db` | One database holds every session. Sessions started by another session (subagents) are hidden, and trashed with the session that started them. All are shown as `cli`: opencode does not record where a session was started. |
 | Antigravity | `~/.gemini/antigravity{,-cli}/conversations/<id>.db` | Messages are protobuf with no published schema; the field layout was worked out from real data and may shift between agy versions. Rename is best effort. If a database cannot be read, the plain-text log agy keeps under `brain/<id>/.system_generated/logs/` is used instead. |
 
 ## Configuration
@@ -168,6 +170,7 @@ A conversation in use cannot be trashed: one open in a running Claude Code sessi
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code data |
 | `CODEX_HOME` | `~/.codex` | Codex data |
 | `CONVO_AGY_HOME` | `~/.gemini` | Antigravity data |
+| `CONVO_OPENCODE_HOME` | `~/.local/share/opencode` | opencode data |
 | `CONVO_DATA` | `~/.local/share/convo` | trash |
 | `CONVO_EXPORT_DIR` | `~/Documents/chat-exports` | exports |
 | `CONVO_CACHE` | `~/.cache/convo` | scan cache |

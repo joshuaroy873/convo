@@ -212,7 +212,7 @@ def command_line(c) -> str:
 
 
 def cmd_doctor(a):
-    from .sources import agy, claude, codex
+    from .sources import agy, claude, codex, opencode
     convs, errors = store.load_all()
 
     def agy_layout():
@@ -220,7 +220,8 @@ def cmd_doctor(a):
             if c.tool == "agy":
                 agy._check_layout(c)
 
-    checks = {"claude": (claude.ROOT, lambda: None), "codex": (codex.ROOT, codex._check_layout), "agy": (agy.ROOT, agy_layout)}
+    checks = {"claude": (claude.ROOT, lambda: None), "codex": (codex.ROOT, codex._check_layout), "agy": (agy.ROOT, agy_layout),
+              "opencode": (opencode.ROOT, opencode._check_layout)}
     for tool, (root, check) in checks.items():
         n = sum(1 for c in convs if c.tool == tool)
         exe = shutil.which(tool)  # each tool's program shares its name
@@ -230,6 +231,8 @@ def cmd_doctor(a):
         print(f"  listed    {n} conversation(s)")
         if tool == "codex" and codex.hidden:
             print(f"  hidden    {codex.hidden} subagent or non-interactive thread(s)")
+        if tool == "opencode" and opencode.hidden:
+            print(f"  hidden    {opencode.hidden} subagent session(s)")
         if root.is_dir():
             try:
                 check()
@@ -261,7 +264,7 @@ def cmd_resume(a):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="convo", description="Manage Claude, Codex and Antigravity conversations. "
+    p = argparse.ArgumentParser(prog="convo", description="Manage Claude, Codex, Antigravity and opencode conversations. "
                                 "Run with no arguments for the interactive view.")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("list", help="list conversations")

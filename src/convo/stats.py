@@ -31,12 +31,12 @@ def report(convs: list[Conv], trashed: int = 0) -> str:
            f"  first to last   {when(min(c.created for c in convs), True)}  →  {when(max(c.updated for c in convs), True)}"]
     if trashed:
         out.append(f"  in the trash    {trashed}")
-    out += ["", "By tool", f"  {'tool':8}{'via':8}{'chats':>6}{'messages':>10}{'disk':>9}"]
+    out += ["", "By tool", f"  {'tool':10}{'via':8}{'chats':>6}{'messages':>10}{'disk':>9}"]
     groups: dict[tuple[str, str], list[Conv]] = {}
     for c in convs:
         groups.setdefault((c.tool, c.origin), []).append(c)
     for (tool, via), cs in sorted(groups.items()):
-        out.append(f"  {tool:8}{via:8}{len(cs):>6}{sum(c.nmsg for c in cs):>10}{human_size(sum(c.size for c in cs)):>9}")
+        out.append(f"  {tool:10}{via:8}{len(cs):>6}{sum(c.nmsg for c in cs):>10}{human_size(sum(c.size for c in cs)):>9}")
     out += ["", "Busiest projects"]
     by_dir: dict[str, list[Conv]] = {}
     for c in convs:
@@ -68,7 +68,7 @@ def _bars(count: Counter, styles: dict[str, str], total: int) -> list[Text]:
 
 def panel(convs: list[Conv], tools: dict[str, str], vias: dict[str, str], trashed: int = 0, width: int = 100,
           now: float | None = None) -> Text:
-    """Three rows for the top of the list: share per tool, share per origin, totals, recent activity.
+    """A few rows for the top of the list, one per tool: share per tool, share per origin, totals, recent activity.
 
     `tools` and `vias` map each name to its colour. Columns that do not fit are left out from the
     right, and a very narrow screen gets one line of counts.
@@ -100,7 +100,7 @@ def panel(convs: list[Conv], tools: dict[str, str], vias: dict[str, str], trashe
             line.append("  ").append(f"{tool} {by_tool[tool]}", style)
         return line.append(f"  trash {trashed}" if trashed else "")
     out = Text()
-    for row in range(3):
+    for row in range(max(map(len, columns))):
         out.append("\n" if row else "")
         for i in range(fit):
             cell = columns[i][row] if row < len(columns[i]) else Text()
@@ -128,7 +128,7 @@ def _side_by_side(boxes: list[RenderableType], width: int) -> RenderableType:
     return grid
 
 
-def _shares(groups: dict[str, list[Conv]], styles: dict[str, str], total: int, bar: int = 14) -> Table:
+def _shares(groups: dict[str, list[Conv]], styles: dict[str, str], total: int, bar: int = 12) -> Table:
     """One row per name: a bar for its share of the conversations, then chats, share, messages and disk."""
     t = Table.grid(padding=(0, 2))
     t.add_column()

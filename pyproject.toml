@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "convo-tui"
 version = "0.1.0"
-description = "Terminal manager for Claude Code, Codex and Antigravity (agy) conversations: browse, search, resume, rename, trash and export"
+description = "Terminal manager for Claude Code, Codex, Antigravity (agy) and opencode conversations: browse, search, resume, rename, trash and export"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Joshua Roy Palathinkal" }]
 requires-python = ">=3.11"
 dependencies = ["textual>=8.2"]
-keywords = ["claude", "codex", "antigravity", "tui", "conversations"]
+keywords = ["claude", "codex", "antigravity", "opencode", "tui", "conversations"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
