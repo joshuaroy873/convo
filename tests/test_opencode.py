@@ -128,6 +128,8 @@ def test_list_sizes_title_and_folder_columns_to_what_is_listed(opencode_store):
         await pilot.press("slash", *"fonts", "enter")  # one row, whose folder and title both fit
         await pilot.pause()
         assert [c.id for c in app.shown] == [OPENCODE_OTHER]
-        assert widths()["Project"] == len("/srv/app-with-a-long-name/backend") and widths()["Title"] == flex - widths()["Project"]
+        # both fit, so each column is exactly as wide as its text and the spare width is left empty
+        assert widths()["Title"] == len(app.shown[0].title) and widths()["Project"] == len("/srv/app-with-a-long-name/backend")
+        assert widths()["Title"] + widths()["Project"] < flex
         assert str(table.get_row_at(0)[3]) == "/srv/app-with-a-long-name/backend"
     drive(script)

@@ -681,20 +681,21 @@ class ConvoApp(App):
         rows.sort(key=SORTS[self.sort][1])
         self.shown = rows
         self.rows = self.grouped(rows)
-        # Title and Project share what the fixed columns leave. When both fit, Project gets what its longest
-        # path needs and Title the rest; when they cannot, the split that cuts the fewest characters is used.
+        # Title and Project share what the fixed columns leave. When both fit, each is as wide as its longest
+        # entry and the rest of the screen stays empty, so the columns sit together on a wide terminal.
+        # When they cannot both fit, the split that cuts the fewest characters is used.
         flex = max(40, self.size.width - 56)
         flags = {c.key: ("✓ " if c.key in self.marks else "") + ("● " if c.live else "") + ("▣ " if c.archived else "") for c in rows}
         titles = [len(flags[c.key]) + len(c.title) for c in rows]
         projs = [len(short_path(c.cwd) or "-") for c in rows]
-        wproj = max(projs, default=10)
-        if max(titles, default=0) + wproj > flex:
+        headings = [len(h) + 6 + len(str(self.counts[h])) for h in self.rows if isinstance(h, str)]  # group names sit in Title
+        wide, wproj = max(titles + headings + [len("Title")]), max(projs + [len("Project")])
+        if wide + wproj > flex:
             def cut(w: int) -> tuple[int, int]:  # characters lost across the list, then how many cells lose any
                 over = [n - w for n in projs if n > w] + [n - (flex - w) for n in titles if n > flex - w]
                 return sum(over), len(over)
             wproj = min(range(10, flex - 19), key=cut)
-        wproj = max(10, min(wproj, flex - 20))
-        wide = flex - wproj
+            wide = flex - wproj
         t.clear(columns=True)
         t.add_column("Tool", width=8)
         t.add_column("Via", width=6)
